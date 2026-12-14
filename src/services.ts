@@ -7,6 +7,7 @@ import loader from "@amap/amap-jsapi-loader";
 import { Haptics, ImpactStyle } from "@capacitor/haptics";
 import {
   categories,
+  distance,
   demoPlaces,
   lengthOf,
   offset,
@@ -29,15 +30,34 @@ export const walk = registerPlugin<{
   clear(): Promise<void>;
   navigate(opts: { url: string }): Promise<void>;
 }>("Walk");
-export const key =
-  localStorage.getItem("mapKey") ?? import.meta.env.VITE_AMAP_KEY ?? "";
-export const host =
-  localStorage.getItem("service") ??
-  import.meta.env.VITE_AMAP_SERVICE_HOST ??
-  "";
-export const demo = !key || !host;
-export function setMap(k: string, h: string) {
-  if (
+// Only the explicitly selected personal build can include a client-side security code.
+const personal = import.meta.env.MODE === "personal";
+const override = localStorage.getItem("mapKey") !== null;
+const bundledKey = import.meta.env.VITE_AMAP_KEY ?? "";
+const bundledHost = import.meta.env.VITE_AMAP_SERVICE_HOST ?? "";
+const bundledCode = personal
+  ? (import.meta.env.VITE_AMAP_SECURITY_CODE ?? "")
+  : "";
+export const hasDefault = !!(bundledKey && (bundledHost || bundledCode));
+export const key = localStorage.getItem("mapKey") ?? bundledKey;
+export const host = override
+  ? (localStorage.getItem("service") ?? "")
+  : bundledHost;
+const securityCode = override
+  ? (localStorage.getItem("deviceCode") ?? "")
+  : bundledCode;
+export const demo = !key || (!host && !securityCode);
+export const direct = !host && !!securityCode;
+export function restoreMap() {
+  for (const name of ["mapKey", "service", "deviceCode"])
+    localStorage.removeItem(name);
+  location.reload();
+}
+export function setMap(k: string, h: string, code = "") {
+  if (code) {
+    if (!/^[a-f0-9]{32}$/i.test(k) || !/^[a-f0-9]{32}$/i.test(code) || h)
+      throw Error("请检查 Web 端 Key 和安全密钥");
+  } else if (
     k &&
     (!/^[a-z0-9]{32}$/i.test(k) ||
       !/^https:\/\/[a-z0-9.-]+(:\d+)?\/_AMapService$/i.test(h))
@@ -45,6 +65,8 @@ export function setMap(k: string, h: string) {
     throw Error("请检查 Web 端 Key 和 HTTPS 安全代理地址");
   localStorage.setItem("mapKey", k);
   localStorage.setItem("service", h);
+  if (code) localStorage.setItem("deviceCode", code);
+  else localStorage.removeItem("deviceCode");
   location.reload();
 }
 export function timeout<T>(p: Promise<T>, ms = 12000): Promise<T> {
@@ -59,7 +81,11 @@ export function timeout<T>(p: Promise<T>, ms = 12000): Promise<T> {
 let loading: Promise<any>;
 export function sdk() {
   if (!loading) {
-    Object.assign(window, { _AMapSecurityConfig: { serviceHost: host } });
+    Object.assign(window, {
+      _AMapSecurityConfig: direct
+        ? { securityJsCode: securityCode }
+        : { serviceHost: host },
+    });
     loading = loader.load({
       key,
       version: "2.0",
@@ -114,60 +140,74 @@ const terms = [
   "历史街区",
   "电影院|游乐场",
 ];
-export async function nearby(center: Point, s: Settings) {
+// Reuse the current draw pool only while the user stays in the same area.
+let pool:
+  { center: Point; places: Place[]; at: number; choices: string } | undefined;
+let quotaDay = "";
+const today = () =>
+  new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
+const quotaMessage = "高德今日地点搜索额度已用完，可点地图选址或使用收藏";
+export async function nearby(center: Point, s: Settings, redraw = false) {
   if (demo) return demoPlaces;
   const A = await sdk();
   const choices = s.filters.length ? s.filters : categories.map((_, i) => i);
-  const results = await Promise.allSettled(
-    choices.map(async (category) => {
-      const search = new A.PlaceSearch({ pageSize: 25, extensions: "all" });
-      return timeout(
-        new Promise<Place[]>((resolve, reject) =>
-          search.searchNearBy(
-            terms[category],
-            center,
-            s.radius * 1000,
-            (status: string, res: any) => {
-              if (status === "no_data") return resolve([]);
-              if (status !== "complete")
-                return reject(Error("高德地点搜索失败，请检查授权和配额"));
-              const places: Place[] = [];
-              for (const p of res.poiList?.pois ?? []) {
-                if (!p.location || !p.id || !p.name) continue;
-                const photo = p.photos?.[0]?.url;
-                places.push({
-                  category,
-                  name: p.name,
-                  id: p.id,
-                  point: point(p.location),
-                  city: p.cityname || p.adname || "所在城市",
-                  address: [p.adname, p.address].filter(Boolean).join(" "),
-                  hours:
-                    p.business?.opentime_today ||
-                    p.biz_ext?.open_time ||
-                    undefined,
-                  photo:
-                    typeof photo === "string" && photo.startsWith("https://")
-                      ? photo
-                      : undefined,
-                });
-              }
-              resolve(places);
-            },
-          ),
-        ),
-      );
-    }),
+  const id = [s.radius, ...choices].join(",");
+  if (
+    pool &&
+    pool.choices === id &&
+    Date.now() - pool.at < 300000 &&
+    distance(pool.center, center) < 80 &&
+    (redraw || choices.length === 1 || quotaDay === today()) &&
+    pool.places.some((p) => distance(center, p.point) <= s.radius * 1000)
+  )
+    return pool.places;
+  if (quotaDay === today()) throw Error(quotaMessage);
+  const category = choices[Math.floor(Math.random() * choices.length)];
+  const search = new A.PlaceSearch({ pageSize: 25, extensions: "all" });
+  const places = await timeout(
+    new Promise<Place[]>((resolve, reject) =>
+      search.searchNearBy(
+        terms[category],
+        center,
+        s.radius * 1000,
+        (status: string, res: any) => {
+          if (status === "no_data") return resolve([]);
+          if (status !== "complete") {
+            const info = typeof res === "string" ? res : JSON.stringify(res);
+            if (/10044|10003|DAILY_QUERY_OVER_LIMIT/i.test(info)) {
+              quotaDay = today();
+              return reject(Error(quotaMessage));
+            }
+            return reject(
+              Error("高德地点搜索失败，请检查网络和配额，或点地图选址"),
+            );
+          }
+          const places: Place[] = [];
+          for (const p of res.poiList?.pois ?? []) {
+            if (!p.location || !p.id || !p.name) continue;
+            const photo = p.photos?.[0]?.url;
+            places.push({
+              category,
+              name: p.name,
+              id: p.id,
+              point: point(p.location),
+              city: p.cityname || p.adname || "所在城市",
+              address: [p.adname, p.address].filter(Boolean).join(" "),
+              hours:
+                p.business?.opentime_today || p.biz_ext?.open_time || undefined,
+              photo:
+                typeof photo === "string" && photo.startsWith("https://")
+                  ? photo
+                  : undefined,
+            });
+          }
+          resolve(places);
+        },
+      ),
+    ),
   );
-  if (results.every((r) => r.status === "rejected"))
-    throw Error("附近搜索失败，请检查网络和高德配置");
-  return [
-    ...new Map(
-      results
-        .flatMap((r) => (r.status === "fulfilled" ? r.value : []))
-        .map((p) => [p.id, p]),
-    ).values(),
-  ];
+  if (places.length) pool = { center, at: Date.now(), choices: id, places };
+  return places;
 }
 export type Route = { path: Point[]; metres: number; minutes: number };
 export async function route(
@@ -191,7 +231,9 @@ export async function route(
   }
   const A = await sdk();
   const Planner = [A.Walking, A.Riding, A.Driving, A.Transfer][mode];
-  const planner = new Planner(mode === 3 ? { city: p.city } : {});
+  const planner = new Planner(
+    mode === 3 && p.category >= 0 ? { city: p.city } : {},
+  );
   return timeout(
     new Promise<Route>((resolve, reject) =>
       planner.search(from, p.point, (status: string, data: any) => {

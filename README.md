@@ -24,12 +24,17 @@ CityWalk 是一款面向 Android 10 及以上系统的本地城市探索应用�
 
 ## 启用真实地图
 
-在「我的 → 高德地图」填写 CityWalk 专用的 Web 端 JS API Key 和 HTTPS 安全代理地址，也可复制 `.env.example` 到 `.env.local`，设置 `VITE_AMAP_KEY` 和 `VITE_AMAP_SERVICE_HOST` 后重新构建。设备内的设置优先，切换地图前需结束探索。
+公开 APK 不含开发者凭据，默认使用演示地图。轻点左上角 CityWalk，进入「我的 → 高德地图」，保存自己的配置后应用会重新加载。设备内设置优先，切换地图前需结束探索。
 
-- 安全代理形如 `https://your-domain.example/_AMapService`。按[高德 JS API 安全密钥指南](https://lbs.amap.com/api/javascript-api-v2/guide/abc/jscode)在服务端配置，并限制允许的来源与调用量。不要把安全密钥放进客户端或提交到 Git。构建时填写的 Web Key 在客户端可见。
+- **个人直连**　填写同一 Web 端 JS API 的 Key 和安全密钥。无需自建服务器。凭据会保存在本机，可从设备中提取，仅用于可信设备上的个人测试。
+- **安全代理**　填写 Web 端 JS API Key 和 HTTPS 安全代理地址。也可复制 `.env.example` 到 `.env.local`，设置 `VITE_AMAP_KEY` 和 `VITE_AMAP_SERVICE_HOST` 后重新构建。
+
+- 安全代理形如 `https://your-domain.example/_AMapService`。按[高德 JS API 安全密钥指南](https://lbs.amap.com/api/javascript-api-v2/guide/abc/jscode)在服务端配置，并限制允许的来源与调用量。使用代理时请将安全密钥留在服务端。请勿提交任何凭据到 Git。构建时填写的 Web Key 在客户端可见。
 - 使用[高德 URI 路径规划](https://lbs.amap.com/api/uri-api/guide/travel/route)打开外部导航。地点搜索按所选分类请求，营业信息和照片视服务返回而定。公交路线以目的地城市查询，跨城可能无法规划。
 - 高德服务需要网络。定位、坐标转换、地点查询、路线规划和显示地图会向地图服务发送相关坐标，保存轨迹时还需转换轨迹点。用户记录通过 IndexedDB 存储在本机，演示数据和真实数据分开。清除应用数据会移除本机记录。
 - 后台轨迹采用 [Android 定位前台服务](https://developer.android.com/develop/background-work/services/fgs/service-types)。需要开启精确定位和通知。强行停止应用或关闭 GPS 可能中断记录。未完成的轨迹临时保留在应用私有目录，打卡或放弃探索后清理。
+
+每次摇一摇会从已选类别中随机抽一类查询。在原地使用「换一个」会优先复用五分钟内的候选地点。若高德返回 [10044](https://lbs.amap.com/api/web-service/tools/info)，请检查账号当日配额。获取位置后可在「探索设置」底部选择「在地图上选点」，直接点地图指定目的地，或从「我的」打开收藏。路线规划仍取决于对应服务的可用性。
 
 ## 开发与测试
 
@@ -47,9 +52,18 @@ npm test
 npm run build
 npx playwright install chromium
 node tests/smoke.mjs
+node tests/amap.mjs
 npx cap sync android
 Set-Location android
 .\gradlew.bat :app:compileDebugJavaWithJavac
+```
+
+个人调试包可将 `VITE_AMAP_KEY` 和 `VITE_AMAP_SECURITY_CODE` 写入已忽略的 `.env.personal.local`，确保没有同时设置代理。运行以下命令同步个人构建。安装包中的凭据可以被提取，禁止将该包或配置文件公开。后续公开构建前，使用干净配置执行上面的标准构建并重新同步。
+
+```powershell
+npm run build:personal
+$env:CITYWALK_PERSONAL = "1"
+try { npx cap sync android } finally { Remove-Item Env:CITYWALK_PERSONAL }
 ```
 
 用 Android Studio 打开 `android` 工程进行设备测试。前端改动后需重新构建并同步。请在手机上单独验证权限拒绝与恢复、摇一摇、实际定位偏差、四种路线、导航跳转、锁屏记录和通知停止。

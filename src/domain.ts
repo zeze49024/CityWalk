@@ -159,7 +159,11 @@ export function stats(visits: Visit[]) {
             : level >= 5
               ? "街角漫步者"
               : "初来乍到";
-  const cities = [...new Set(visits.map((v) => v.place.city))];
+  const cities = [
+    ...new Set(
+      visits.filter((v) => v.place.category >= 0).map((v) => v.place.city),
+    ),
+  ];
   const badges: [string, boolean, string][] = [
     ["第一步", !!visits.length, "首次打卡"],
     ["寻味者", visits.some((v) => v.place.category === 3), "探索美食"],
@@ -168,7 +172,11 @@ export function stats(visits: Visit[]) {
     ["远行者", cities.length >= 2, "探索两座城市"],
     [
       "多面手",
-      new Set(visits.map((v) => v.place.category)).size >= 4,
+      new Set(
+        visits
+          .filter((v) => v.place.category >= 0)
+          .map((v) => v.place.category),
+      ).size >= 4,
       "探索四类地点",
     ],
   ];

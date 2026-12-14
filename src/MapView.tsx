@@ -16,6 +16,7 @@ import {
 import {
   demoPlaces,
   delta,
+  offset,
   origin,
   type Point,
   type Place,
@@ -51,6 +52,7 @@ export const colors = [
   "#ab63dc",
 ];
 type Props = {
+  onChoose?: (point: Point) => void;
   position: Point;
   center: number;
   radius: number;
@@ -313,6 +315,7 @@ function Atlas({
 function LiveMap(props: Props) {
   const root = useRef<HTMLDivElement>(null);
   const [map, set] = useState<any>();
+  const picking = !!props.onChoose;
   const {
     position,
     ready,
@@ -348,6 +351,15 @@ function LiveMap(props: Props) {
     };
   }, []);
   useEffect(() => {
+    if (!map || !props.onChoose) return;
+    const pick = (event: any) =>
+      props.onChoose?.([event.lnglat.lng, event.lnglat.lat]);
+    map.on("click", pick);
+    return () => {
+      map.off("click", pick);
+    };
+  }, [map, props.onChoose]);
+  useEffect(() => {
     if (!map || (!ready && !history)) return;
     const A = (window as any).AMap;
     const items: any[] = [];
@@ -375,9 +387,10 @@ function LiveMap(props: Props) {
         }),
       );
       if (target) items.push(new A.Marker({ position: target.point }));
-      else
+      else if (!picking)
         items.push(
           new A.Circle({
+            bubble: true,
             center: position,
             radius: radius * 1000,
             strokeColor: "#007aff",
@@ -402,18 +415,59 @@ function LiveMap(props: Props) {
       if (items.length) map.remove(items);
       layer?.setMap(null);
     };
-  }, [map, position, target, route, radius, history, heat, ready]);
+  }, [map, position, target, route, radius, history, heat, ready, picking]);
   useEffect(() => {
-    if (map && (history ? history.length > 0 : ready))
+    if (!map || !(history ? history.length : ready) || !root.current) return;
+    if (!target && picking) {
+      const metresPerPixel =
+        (radius * 2000) / Math.max(160, root.current.clientWidth - 50);
+      map.setZoomAndCenter(
+        Math.floor(
+          Math.log2(
+            (156543.033928 * Math.cos((position[1] * Math.PI) / 180)) /
+              metresPerPixel,
+          ),
+        ),
+        position,
+      );
+      return;
+    }
+    if (!target || history) {
       map.setFitView(
         undefined,
         false,
-        history
-          ? [20, 22, 20, 22]
-          : [60, 25, target ? Math.min(innerHeight * 0.5, 340) : 90, 25],
+        history ? [18, 18, 18, 18] : [24, 24, 24, 24],
         17,
       );
-  }, [map, ready, target, center, radius, route, scan, history]);
+      return;
+    }
+    // Keep the entire route above the destination sheet on narrow phones.
+    const { clientWidth: w, clientHeight: h } = root.current;
+    const points = [position, target.point, ...(route ?? [])].map((p) =>
+      delta(position, p),
+    );
+    const xs = points.map((p) => p[0]),
+      ys = points.map((p) => p[1]);
+    const west = Math.min(...xs),
+      east = Math.max(...xs),
+      north = Math.min(...ys),
+      south = Math.max(...ys);
+    const top = 108,
+      bottom = Math.min(h * 0.53, 360);
+    const resolution = Math.max(
+      1,
+      (east - west) / Math.max(100, w - 90),
+      (south - north) / Math.max(100, h - top - bottom),
+    );
+    const scale = 156543.033928 * Math.cos((position[1] * Math.PI) / 180);
+    const zoom = Math.min(17, Math.floor(Math.log2(scale / resolution)));
+    const focus = offset(
+      position,
+      (east + west) / 2,
+      (south + north + ((bottom - top) * scale) / 2 ** zoom) / 2,
+    );
+    map.setZoomAndCenter(zoom, focus, false, 450);
+  }, [map, ready, target, center, radius, route, scan, history, picking]);
   return <div className="atlas" ref={root} />;
 }
 export function MapView(props: Props) {

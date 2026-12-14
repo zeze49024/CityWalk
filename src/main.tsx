@@ -75,6 +75,7 @@ function CityWalk({ data }: { data: Diary }) {
     localStorage.setItem("choices", JSON.stringify(next));
   }
   const trip = book.trip;
+  const [manual, selectPoint] = useState(false);
   const [tab, panel] = useState(-1),
     [center, focus] = useState(0);
   const [here, move] = useState<{
@@ -127,9 +128,16 @@ function CityWalk({ data }: { data: Diary }) {
     }));
     toast.success(remove ? "已取消收藏" : "已加入收藏");
   }
+  const previous = useRef<{ raw: Point; converted: Point }>(undefined);
   const fix = async (f: Fix) => {
     try {
-      const [point] = await project([[f.lng, f.lat]]);
+      const raw: Point = [f.lng, f.lat];
+      const cached = previous.current;
+      const point =
+        cached && cached.raw[0] === f.lng && cached.raw[1] === f.lat
+          ? cached.converted
+          : (await project([raw]))[0];
+      previous.current = { raw, converted: point };
       move((old) =>
         f.time >= old.time
           ? { point, time: f.time, accuracy: f.accuracy }
@@ -192,7 +200,7 @@ function CityWalk({ data }: { data: Diary }) {
     return () => {
       active = false;
     };
-  }, [p?.id, mode, ready, trip?.started]);
+  }, [p?.id, mode, ready]);
   useEffect(() => {
     if (arrived && trip) open(true);
   }, [arrived, trip]);
@@ -217,7 +225,10 @@ function CityWalk({ data }: { data: Diary }) {
     open(false);
     try {
       feedback(s);
-      const [pool] = await Promise.all([nearby(position, s), wait(2050)]);
+      const [pool] = await Promise.all([
+        nearby(position, s, !!candidate),
+        wait(2050),
+      ]);
       const found = pick(
         pool,
         position,
@@ -226,11 +237,13 @@ function CityWalk({ data }: { data: Diary }) {
         last.current,
       );
       if (!found) throw Error("范围内没有合适地点，请扩大半径或调整分类");
+      selectPoint(false);
       last.current = found.id;
       choose(found);
       await wait(800);
       feedback(s, true);
     } catch (e) {
+      if (!demo) selectPoint(true);
       message(e);
     } finally {
       searching(false);
@@ -365,6 +378,22 @@ function CityWalk({ data }: { data: Diary }) {
       }}
     >
       <MapView
+        onChoose={
+          manual && !p && !scan && ready && tab < 0
+            ? (point) => {
+                const coords = point.map((n) => n.toFixed(5)).join(", ");
+                choose({
+                  point,
+                  id: "pin-" + coords,
+                  name: "地图选点",
+                  category: -1,
+                  city: "自选地点",
+                  address: coords,
+                });
+                open(true);
+              }
+            : undefined
+        }
         position={position}
         radius={s.radius}
         target={hidden ? undefined : p}
@@ -435,7 +464,14 @@ function CityWalk({ data }: { data: Diary }) {
               />
               <div className="hint">
                 <ChevronsUp size={15} />
-                上滑设置 · {modes[s.mode]} {s.radius} km{blind ? " · 盲盒" : ""}
+                {manual ? (
+                  "轻点地图选址 · 上滑设置"
+                ) : (
+                  <>
+                    上滑设置 · {modes[s.mode]} {s.radius} km
+                    {blind ? " · 盲盒" : ""}
+                  </>
+                )}
               </div>
             </div>
           ) : (
@@ -454,7 +490,9 @@ function CityWalk({ data }: { data: Diary }) {
                     <div className="grow min-w-0">
                       <small className="text-blue-500">
                         {demo ? "演示 · " : ""}
-                        {hidden ? "盲盒探索" : categories[p.category]}
+                        {hidden
+                          ? "盲盒探索"
+                          : (categories[p.category] ?? "自选地点")}
                       </small>
                       <h2>{hidden ? "一个神秘的地方" : p.name}</h2>
                     </div>
@@ -534,7 +572,14 @@ function CityWalk({ data }: { data: Diary }) {
                             size="lg"
                             aria-label="换一个"
                             icon={<RotateCw />}
-                            onClick={explore}
+                            onClick={
+                              p.category < 0
+                                ? () => {
+                                    choose(undefined);
+                                    selectPoint(true);
+                                  }
+                                : explore
+                            }
                           >
                             换一个
                           </B>
@@ -669,6 +714,13 @@ function CityWalk({ data }: { data: Diary }) {
         <Panel
           tab={tab}
           setTab={panel}
+          manual={() => {
+            panel(-1);
+            choose(undefined);
+            selectPoint(true);
+            if (!ready) void locate();
+            toast.info("定位后轻点地图选择目的地");
+          }}
           s={s}
           patch={patch}
           close={() => panel(-1)}

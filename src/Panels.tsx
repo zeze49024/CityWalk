@@ -33,7 +33,7 @@ import {
   type Diary,
   type Place,
 } from "./domain";
-import { demo, key, host, setMap } from "./services";
+import { demo, direct, hasDefault, restoreMap, setMap } from "./services";
 import { MapView, icons } from "./MapView";
 export const primary = "bg-[#007aff] text-white shadow-lg shadow-blue-600/20";
 export const subtle =
@@ -69,8 +69,9 @@ function Row({ children, action }: { children: ReactNode; action: ReactNode }) {
   );
 }
 function Config({ locked }: { locked: boolean }) {
-  const [k, K] = useState<string>(key),
-    [h, H] = useState<string>(host);
+  const [k, K] = useState(""),
+    [h, H] = useState(""),
+    [device, select] = useState(direct || demo ? 0 : 1);
   return (
     <>
       <h3>高德地图</h3>
@@ -79,10 +80,24 @@ function Config({ locked }: { locked: boolean }) {
         {demo
           ? "虚构城市演示，打卡与真实足迹分开保存。"
           : "高德地图。定位坐标将用于高德地图、地点搜索和路线规划。"}
-        请仅使用自己的高德服务，勿在此输入安全密钥。
+        {!demo && (direct ? "当前为个人直连。" : "当前使用安全代理。")}
       </p>
+      <Tabs
+        options={["个人直连", "安全代理"]}
+        value={device}
+        change={(n) => {
+          select(n);
+          H("");
+        }}
+        label="地图接入方式"
+      />
+      {!device && (
+        <p>
+          直连凭据会保存在本机，可被提取。只在可信设备上使用，公开分发请使用代理。
+        </p>
+      )}
       <Field>
-        <FieldLabel>Web 端 JS API Key</FieldLabel>
+        <FieldLabel>更换 Web 端 JS API Key</FieldLabel>
         <GlassInput
           type="password"
           autoComplete="off"
@@ -93,13 +108,14 @@ function Config({ locked }: { locked: boolean }) {
         />
       </Field>
       <Field>
-        <FieldLabel>安全代理地址</FieldLabel>
+        <FieldLabel>{device ? "安全代理地址" : "JS API 安全密钥"}</FieldLabel>
         <GlassInput
-          type="url"
+          type={device ? "url" : "password"}
+          autoComplete="off"
           value={h}
           onValueChange={H}
           clearLabel="清空"
-          placeholder="https://域名/_AMapService"
+          placeholder={device ? "https://域名/_AMapService" : "仅用于个人调试"}
         />
       </Field>
       <B
@@ -108,7 +124,8 @@ function Config({ locked }: { locked: boolean }) {
         className={primary}
         onClick={() => {
           try {
-            setMap(k.trim(), h.trim());
+            if (device) setMap(k.trim(), h.trim());
+            else setMap(k.trim(), "", h.trim());
           } catch (e) {
             toast.error((e as Error).message);
           }
@@ -124,6 +141,16 @@ function Config({ locked }: { locked: boolean }) {
           onClick={() => setMap("", "")}
         >
           切换至演示地图
+        </B>
+      )}
+      {hasDefault && localStorage.getItem("mapKey") !== null && (
+        <B
+          disabled={locked}
+          material="tinted"
+          className={subtle}
+          onClick={restoreMap}
+        >
+          恢复内置地图配置
         </B>
       )}
       {locked && <p>请先结束当前探索再切换地图。</p>}
@@ -337,6 +364,7 @@ function History({
 export function Panel({
   tab,
   setTab,
+  manual,
   s,
   patch,
   close,
@@ -348,6 +376,7 @@ export function Panel({
 }: {
   tab: number;
   setTab: (n: number) => void;
+  manual: () => void;
   s: Settings;
   patch: (p: Partial<Settings>) => void;
   close: () => void;
@@ -453,6 +482,16 @@ export function Panel({
             <B size="lg" material="tinted" className={primary} onClick={close}>
               完成设置
             </B>
+            {!demo && !locked && (
+              <B
+                material="tinted"
+                className={subtle}
+                icon={<MapPinned />}
+                onClick={manual}
+              >
+                在地图上选点
+              </B>
+            )}
           </>
         )}
         {tab === 1 && (

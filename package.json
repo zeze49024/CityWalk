@@ -5,7 +5,8 @@
   "scripts": {
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
     "build": "tsc --noEmit && vite build",
-    "dev": "vite"
+    "dev": "vite",
+    "build:personal": "tsc --noEmit && vite build --mode personal --outDir .local/personal"
   },
   "keywords": [],
   "author": "",

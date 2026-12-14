@@ -71,7 +71,7 @@ public class WalkPlugin extends Plugin implements SensorEventListener {
         boolean enabled=false;
         for(String provider:new String[]{"gps","network","fused"}){
             if(manager.isProviderEnabled(provider)){
-                manager.requestLocationUpdates(provider,4000,2,listener,Looper.getMainLooper());
+                manager.requestLocationUpdates(provider,8000,0,listener,Looper.getMainLooper());
                 enabled=true;
             }
         }

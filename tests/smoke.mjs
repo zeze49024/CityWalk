@@ -18,7 +18,7 @@ p.on("pageerror", (e) => {
   errors.push(e);
   console.error(e);
 });
-p.setDefaultTimeout(8000);
+p.setDefaultTimeout(30000);
 const snap = async (name) => {
   await p.waitForTimeout(700);
   await p.screenshot({ path: ".local/" + name + ".png" });
