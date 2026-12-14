@@ -1,0 +1,5 @@
+* text=auto eol=lf
+src/components/liquid-glass/** -text
+*.jar binary
+*.png binary
+*.bat text eol=crlf
