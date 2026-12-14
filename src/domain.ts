@@ -103,7 +103,8 @@ export const canCheck = (
   age: number,
 ) => accuracy <= 60 && age >= 0 && age <= 30000 && distance(p, dest) <= 100;
 export function openNow(hours?: string, date = new Date()) {
-  if (!hours || /24小时/.test(hours)) return undefined;
+  if (!hours || typeof hours !== "string") return undefined;
+  if (/24小时/.test(hours)) return true;
   const periods = [
     ...hours.matchAll(/(\d{1,2}):(\d\d)\s*[-~至]\s*(\d{1,2}):(\d\d)/g),
   ];

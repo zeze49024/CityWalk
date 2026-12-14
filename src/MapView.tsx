@@ -189,7 +189,9 @@ function Atlas({
   const [x, y] = toXY(target?.point ?? position);
   const zoom = history?.length
     ? 0.53 * z
-    : Math.min(2.1, Math.max(0.7, (innerWidth * 0.435) / (100 * radius))) * z;
+    : Math.min(2.1, Math.max(0.7, (innerWidth * 0.435) / (100 * radius))) *
+      z *
+      (target ? 1.14 : scan ? 0.9 : 1);
   const pan = (a: number, b: number, k: number) =>
     set([
       Math.max(-135, Math.min(135, a)),
@@ -395,15 +397,22 @@ function LiveMap(props: Props) {
           showDir: true,
         }),
       );
-    map.add(items);
+    if (items.length) map.add(items);
     return () => {
-      map.remove(items);
+      if (items.length) map.remove(items);
       layer?.setMap(null);
     };
   }, [map, position, target, route, radius, history, heat, ready]);
   useEffect(() => {
-    if (map && (ready || history?.length))
-      map.setFitView(undefined, false, [60, 25, target ? 260 : 90, 25], 17);
+    if (map && (history ? history.length > 0 : ready))
+      map.setFitView(
+        undefined,
+        false,
+        history
+          ? [20, 22, 20, 22]
+          : [60, 25, target ? Math.min(innerHeight * 0.5, 340) : 90, 25],
+        17,
+      );
   }, [map, ready, target, center, radius, route, scan, history]);
   return <div className="atlas" ref={root} />;
 }

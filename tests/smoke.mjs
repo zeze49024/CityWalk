@@ -34,6 +34,7 @@ try {
   await snap("challenge");
   await btn("关闭");
   await btn("摇一摇探索");
+  await snap("scanning");
   await p.waitForSelector(".result");
   await snap("result");
   await btn("收藏");
@@ -59,6 +60,43 @@ try {
   );
   await p.getByText("我的", { exact: true }).last().click();
   await snap("profile");
+  await p.getByRole("button", { name: "取消收藏" }).waitFor();
+  await btn("关闭");
+  await p.setViewportSize({ width: 360, height: 740 });
+  await p.emulateMedia({ colorScheme: "dark" });
+  await snap("night");
+  await btn("CityWalk 探索设置");
+  await p.getByText("盲盒探索", { exact: true }).click();
+  await btn("咖啡茶饮");
+  await p.getByText("挑战", { exact: true }).last().click();
+  await p.getByText("限时挑战", { exact: true }).click();
+  await btn("关闭");
+  await btn("摇一摇探索");
+  await p.getByText("一个神秘的地方").waitFor();
+  await snap("blind");
+  await btn("接受盲盒");
+  await p.getByText(/限时挑战 ·/).waitFor();
+  await p.reload();
+  await btn("揭晓地点");
+  await p
+    .getByText(/折角咖啡|晨光咖啡/)
+    .last()
+    .waitFor();
+  await btn("完成事件");
+  await p.getByText("模拟轨迹记录").click();
+  await snap("active");
+  await btn("模拟抵达");
+  const box = await p.getByRole("slider").boundingBox();
+  await p.mouse.move(box.x + 20, box.y + box.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(box.x + box.width - 4, box.y + box.height / 2, {
+    steps: 12,
+  });
+  await p.mouse.up();
+  await p.waitForSelector(".dock");
+  await btn("CityWalk 探索设置");
+  await p.getByText("我的", { exact: true }).last().click();
+  await p.getByText(/145 XP/).waitFor();
   assert.equal(errors.length, 0);
   console.log("Demo check-in, favorites, diary and reload passed");
 } catch (e) {

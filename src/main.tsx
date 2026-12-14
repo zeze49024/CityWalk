@@ -215,9 +215,9 @@ function CityWalk({ data }: { data: Diary }) {
     panel(-1);
     choose(undefined);
     open(false);
-    feedback(s);
     try {
-      const [pool] = await Promise.all([nearby(position, s), wait(2750)]);
+      feedback(s);
+      const [pool] = await Promise.all([nearby(position, s), wait(2050)]);
       const found = pick(
         pool,
         position,
@@ -228,6 +228,7 @@ function CityWalk({ data }: { data: Diary }) {
       if (!found) throw Error("范围内没有合适地点，请扩大半径或调整分类");
       last.current = found.id;
       choose(found);
+      await wait(800);
       feedback(s, true);
     } catch (e) {
       message(e);
@@ -244,7 +245,7 @@ function CityWalk({ data }: { data: Diary }) {
     back: () => {
       if (tab >= 0) panel(-1);
       else if (confirm) end(false);
-      else if (candidate) choose(undefined);
+      else if (candidate && !scan) choose(undefined);
       else if (!scan) void Android.minimizeApp();
     },
   };
@@ -367,7 +368,7 @@ function CityWalk({ data }: { data: Diary }) {
         position={position}
         radius={s.radius}
         target={hidden ? undefined : p}
-        route={hidden ? undefined : path?.path}
+        route={hidden || scan ? undefined : path?.path}
         center={center}
         scan={scan}
         ready={ready}
@@ -394,18 +395,20 @@ function CityWalk({ data }: { data: Diary }) {
       )}
       {tab >= 0 ? null : scan ? (
         <div className="scan" role="status">
-          <div className="pulse">
+          <div className={p ? "pulse locking" : "pulse"}>
             <i />
             <i />
             <i />
           </div>
           <GlassCard className="px-6 py-3 font-bold" live>
             <span className="slot">
-              {categories.map((c) => (
-                <span key={c}>{c}</span>
-              ))}
+              {p
+                ? hidden
+                  ? "神秘地点"
+                  : p.name
+                : categories.map((c) => <span key={c}>{c}</span>)}
             </span>{" "}
-            正在寻找目的地…
+            {p ? "已锁定目的地" : "正在寻找目的地…"}
           </GlassCard>
         </div>
       ) : (

@@ -309,6 +309,13 @@ h3 svg {
   aspect-ratio: 1;
   transform: translate(-50%, -50%);
 }
+.pulse.locking {
+  transition: transform 0.77s cubic-bezier(0.26, 0.72, 0.43, 1);
+  transform: translate(-50%, calc(-50% - 88px)) scale(0.08);
+}
+.pulse.locking i {
+  animation-play-state: paused;
+}
 .pulse i {
   position: absolute;
   inset: 0;
@@ -337,6 +344,9 @@ h3 svg {
   }
 }
 .slot {
+  max-width: 72vw;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   display: block;
   height: 25px;
   overflow: hidden;
