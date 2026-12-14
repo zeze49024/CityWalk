@@ -18,3 +18,5 @@ coverage/
 playwright-report/
 test-results/
 .DS_Store
+google-services.json
+*.properties.local
